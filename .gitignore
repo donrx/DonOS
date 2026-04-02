@@ -1,0 +1,7 @@
+build/
+weekly-release/
+*.zip
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
