@@ -1,4 +1,4 @@
-# Donr's OS
+# DonOS
 A Toy OS made from scratch
 
 ## Features:

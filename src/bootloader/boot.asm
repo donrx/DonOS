@@ -12,7 +12,7 @@ nop
 ; BPB
 ;
 
-bpb_oem: db 'DONRSOS '
+bpb_oem: db 'DONOS   '
 bpb_bytes_per_sector: dw 512 ; Size of a sector in a floppy disk
 bpb_sectors_per_cluster: db 1 ; Also for floppy
 bpb_reserved_sectors: dw 18 ; Sector 0  and 1 (stage 2) is our bootloader
@@ -34,7 +34,7 @@ ebr_drive_number: db 0
 db 0 ; Just a padding
 ebr_signature: db 29h ; It means this disk has a valid EBR
 ebr_volume_id: db 00h, 00h, 00h, 00h ; Disk indentifier
-ebr_volume_label: db 'DONRSOS    ' ; Disk's Name
+ebr_volume_label: db 'DONOS      ' ; Disk's Name
 ebr_system_id: db 'FAT12   '
 
 main:

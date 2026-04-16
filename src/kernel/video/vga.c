@@ -1,6 +1,7 @@
 #include "vga.h"
 #include "lib/io.h"
 #include "lib/string.h"
+#include "lib/kprintf.h"
 
 #define VGA_BUFFER ((uint16_t*)0xB8000)
 #define BUF_CELLS (32768 / sizeof(uint16_t))
@@ -46,7 +47,7 @@ void vga_scroll_view(int delta){
     int16_t max_back = -(int16_t)(rows_written - VGA_HEIGHT);
     if(view_delta < max_back) view_delta = max_back;
     uint16_t vs = (buf_start + BUF_HEIGHT + view_delta) % BUF_HEIGHT;
-    set_start_addr(vs * VGA_WIDTH);
+    set_start_addr((uint32_t)vs * VGA_WIDTH); // it page fault after this function, but gdb doesnt step in the function, it just step over even tough i did step in
 }
 
 // update the hardware vga text cursor

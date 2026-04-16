@@ -96,5 +96,4 @@ void idt_init(){
     __asm__ volatile ("lidt %0" : : "m"(idt_ptr)); // give the cpu the idt
 
     outb(PIC1_DATA, 0b10111100); // irq 1 unmasked for keyboard and pic timer and floppy
-    __asm__ volatile ("sti"); // cpu now accept interrupts
 }

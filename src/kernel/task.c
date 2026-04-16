@@ -22,9 +22,8 @@ Task *task_create(void (*entry)()){
     t->stack_size = TASK_STACK_SIZE;
     t->stack_base = (uint32_t*)kmalloc(TASK_STACK_SIZE);
     if(!t->stack_base){
-        kprintf("\ntask_create: OOM (stack)");
         kfree(t);
-        return 0;
+        return 0; // Out of memory
     }
     t->entry = entry;
     t->next = 0;

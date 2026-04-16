@@ -1,7 +1,0 @@
-Day 1: I made the bootloader prints "Hello, World!"
-Day 2: The bootloader now loads the kernel correctly
-Day 3: The kernel now handle interrupts and i implemented a keyboard driver
-Day 4: Implemented a shell and memory management
-Day 5: I implemented a filesystem with ls and cat command, and a PIT timer (and a floppy disk driver)
-Day 6: I implemented multi-threading, write and create new file, folder features and a floppy disk cache
-Day 7: Implemented a way to get the real memory map, add more printf functions.

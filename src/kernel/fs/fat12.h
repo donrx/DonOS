@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include "result.h"
 
 typedef struct {
     uint8_t name[8];
@@ -13,14 +14,15 @@ typedef struct {
 } __attribute__((packed)) FAT12_DirEntry;
 
 void fat12_make83(const char* input, char out[11]);
-int fat12_init(void);
+DonResult fat12_init(void);
 void fat12_list_root(void(*cb)(FAT12_DirEntry*));
 void fat12_list_dir(uint16_t start_cluster, void(*cb)(FAT12_DirEntry*));
-int fat12_find(const char* name83, FAT12_DirEntry* out); // now takes a path, not name83
-int fat12_open (const char* path);
-int fat12_read (int fd, uint8_t* buf, uint32_t count);
-void fat12_close(int fd);
+DonResult fat12_find(const char* name83, FAT12_DirEntry* out); // now takes a path, not name83
+DonResult fat12_open (const char* path);
+DonResult fat12_read (int fd, uint8_t* buf, uint32_t count);
+DonResult fat12_close(int fd);
 uint32_t fat12_get_size(int fd);
-int fat12_create_file(const char* path);
-int fat12_mkdir(const char* path);
-int fat12_flush(void);
+DonResult fat12_create_file(const char* path);
+DonResult fat12_mkdir(const char* path);
+DonResult fat12_flush(void);
+DonResult fat12_write(int fd, const uint8_t* buf, uint32_t count);

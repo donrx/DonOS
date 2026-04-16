@@ -1,21 +1,13 @@
-OUTPUT_FORMAT(elf32-i386)
+OUTPUT_FORMAT(binary)
 ENTRY(main)
 
 SECTIONS {
     . = 0x20000;
     _kernel_start = .;
 
-    .text : {
-        *(.text)
-    }
-
-    .rodata : {
-        *(.rodata)
-    }
-
-    .data : {
-        *(.data)
-    }
+    .text : { *(.entry) *(.text*) }
+    .rodata : { *(.rodata*) }
+    .data : { *(.data*) }
 
     .bss : {
         __bss_start = .;
@@ -25,4 +17,11 @@ SECTIONS {
     }
 
     _kernel_end = .;
+
+    /DISCARD/ : {
+        *(.eh_frame)
+        *(.eh_frame_hdr)
+        *(.note*)
+        *(.comment)
+    }
 }

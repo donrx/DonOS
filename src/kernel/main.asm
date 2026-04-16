@@ -7,14 +7,16 @@ E820_COUNT equ 0x0500
 E820_MAP equ 0x0504
 
 main:
+    cli
     ; setup data segments
     mov ax, 0x2000  ; set ds, es to 0
     mov ds, ax
     mov es, ax
 
     ; setup stack
+    xor ax, ax
     mov ss, ax
-    mov sp, 0x4000
+    mov sp, 0x7c00
 
     call load_e820 ; get the memory map
 
@@ -158,7 +160,6 @@ pm_entry:
     mov edi, __bss_start
     mov ecx, __bss_end
     sub ecx, edi 
-    shr ecx, 2
     xor eax, eax
     rep stosd
 

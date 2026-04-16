@@ -44,7 +44,6 @@ void* kmalloc(uint32_t size){
         }
         b = b->next;
     }
-    kprintf("\nkmalloc: out of heap memory!");
     return 0;
 }
 
@@ -71,16 +70,17 @@ void kfree(void* ptr){
     }
 }
 
-void heap_dump(){
+void heap_dump(HeapBlockInfo* buf, uint32_t* count){
     Block* b = heap_start;
     int i = 0;
     while (b){
-        kprintf("\n[%d] addr=0x%x size=%d %s\n",
-            i++,
-            (uint32_t)b + HEADER_SIZE,
-            b->size,
-            b->used ? "USED" : "free"
-        );
+        if(buf){
+            buf[i].addr = (uint32_t)b + HEADER_SIZE;
+            buf[i].size = b->size;
+            buf[i].used = b->used;
+        }
+        i++;
         b = b->next;
     }
+    *count = i;
 }

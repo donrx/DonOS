@@ -5,9 +5,12 @@
 // current task
 static Task* current = 0;
 
-void sched_init(){
+DonResult sched_init(){
     // wrap the current execution context (the kernel) into a task
-    Task *idle = (Task*)kmalloc(sizeof(Task));
+    Task *idle = kmalloc(sizeof(Task));
+    if (!idle){
+        return DON_OOM;
+    }
     idle->id = 0;
     idle->state = TASK_RUNNING;
     idle->stack_base = 0; // kernel stack, no kmalloc or kfree
@@ -16,6 +19,7 @@ void sched_init(){
     idle->esp = 0;
 
     current = idle;
+    return DON_OK;
 }
 
 void sched_add(Task *t){

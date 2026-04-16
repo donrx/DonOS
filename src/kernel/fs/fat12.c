@@ -1,6 +1,5 @@
 #include "fat12.h"
 #include "drivers/floppy.h"
-#include "lib/kprintf.h"
 #include "lib/string.h"
 #include "lib/kmalloc.h"
 #include "video/vga.h"
@@ -8,7 +7,7 @@
 #define MAX_OPEN_FILES 16
 #define FLOPPY_SECTORS 2880
 static uint8_t* floppy_cache = 0;
-static uint8_t ditry[FLOPPY_SECTORS];
+static uint8_t dirty[FLOPPY_SECTORS];
 
 typedef struct {
     uint8_t in_use;
@@ -40,14 +39,16 @@ static uint8_t sector_buf[512]; // scratch buffer for one sector
 
 // Helpers
 
-static int cache_read(uint32_t lba, uint8_t* buf){
+static DonResult cache_read(uint32_t lba, uint8_t* buf){
+    if(!floppy_cache) return DON_FAT_IO_ERROR;
     memcpy(buf, floppy_cache + lba * 512, 512);
     return 0;
 }
 
-static int cache_write(uint32_t lba, uint8_t* buf){
+static DonResult cache_write(uint32_t lba, uint8_t* buf){
+    if(!floppy_cache) return DON_FAT_IO_ERROR;
     memcpy(floppy_cache + lba * 512, buf, 512);
-    ditry[lba] = 1;
+    dirty[lba] = 1;
     return 0;
 }
 
@@ -103,21 +104,21 @@ void fat12_make83(const char* input, char out[11]){
     }
 }
 
-int fat12_init(void){
+DonResult fat12_init(void){
+    DonResult err;
     // cache the disk
     uint32_t cache_size = FLOPPY_SECTORS * 512;
     floppy_cache = (uint8_t*)kmalloc(cache_size);
 
     if(!floppy_cache){
-        kprintf("Could not allocate floppy cache!\n");
-        return -1;
+        return DON_OOM;
     }
 
-    if( floppy_cache_disk(floppy_cache) != 0){
-        return -1;
+    if((err = floppy_cache_disk(floppy_cache)) != 0){
+        return err;
     }
 
-    if (cache_read(0, sector_buf) != 0) return -1;
+    if (cache_read(0, sector_buf) != 0) return DON_FAT_IO_ERROR;
 
     // BPB offsets are defined by the FAT spec;
     bytes_per_sector = *(uint16_t*)(sector_buf + 0x0B);
@@ -127,7 +128,7 @@ int fat12_init(void){
     root_entry_count = *(uint16_t*)(sector_buf + 0x11);
     sectors_per_fat = *(uint16_t*)(sector_buf + 0x16);
 
-    if (bytes_per_sector == 0) return -1;
+    if (bytes_per_sector == 0) return DON_FAT_CORRUPT;
 
     fat_lba = reserved_sectors;
     root_lba = fat_lba + (uint32_t)num_fats * sectors_per_fat;
@@ -136,7 +137,7 @@ int fat12_init(void){
 
     // cache the entire FAT1
     for (uint32_t i = 0; i < sectors_per_fat; i++){
-        if (cache_read(fat_lba + i, fat_cache + i * 512) != 0) return -1;
+        if (cache_read(fat_lba + i, fat_cache + i * 512) != 0) return DON_FAT_IO_ERROR;
     }
 
     return 0;
@@ -181,30 +182,32 @@ static int scan_sector_find(const char* name83, FAT12_DirEntry* out){
     return 1;
 }
 
-static int find_in_root(const char* name83, FAT12_DirEntry* out){
+static DonResult find_in_root(const char* name83, FAT12_DirEntry* out){
     for(uint32_t s = 0; s < root_sectors; s++){
-        if(cache_read(root_lba + s, sector_buf) != 0) return -1;
+        if(cache_read(root_lba + s, sector_buf) != 0) return DON_FAT_IO_ERROR;
         int ret = scan_sector_find(name83, out);
-        if (ret <= 0) return ret;
+        if (ret == 0) return DON_OK;
+        if (ret == -1) break;
     }
-    return -1;
+    return DON_FAT_NOT_FOUND;
 }
 
-static int find_in_dir(uint16_t start_cluster, const char* name83, FAT12_DirEntry* out){
+static DonResult find_in_dir(uint16_t start_cluster, const char* name83, FAT12_DirEntry* out){
     uint16_t cluster = start_cluster;
     while (cluster >= 0x002 && cluster < 0xFF8){
         uint32_t lba = cluster_to_lba(cluster);
         for (uint8_t s = 0; s < sectors_per_cluster; s++){
-            if(cache_read(lba + s, sector_buf) != 0) return -1;
+            if(cache_read(lba + s, sector_buf) != 0) return DON_FAT_IO_ERROR;
             int ret = scan_sector_find(name83, out);
-            if (ret <= 0) return ret;
+            if (ret == 0) return DON_OK;
+            if (ret == -1) break;
         }
         cluster = fat12_next_cluster(cluster);
     }
-    return -1;
+    return DON_FAT_NOT_FOUND;
 }
 
-int fat12_find(const char* path, FAT12_DirEntry* out){
+DonResult fat12_find(const char* path, FAT12_DirEntry* out){
     if (*path == '/') path++;
 
     char name83[11];
@@ -214,7 +217,7 @@ int fat12_find(const char* path, FAT12_DirEntry* out){
     memset(&cur, 0, sizeof(cur));
     int in_root = 1;
     uint16_t cur_cluster = 0;
-    if(*p == '\0') return -1;
+    if(*p == '\0') return DON_FAT_BAD_PATH;
 
     while(*p){
         // extract up to '/' or the end
@@ -222,7 +225,7 @@ int fat12_find(const char* path, FAT12_DirEntry* out){
         while (p[len] && p[len] != '/') len++;
 
         if (len == 0) break;
-        if (len > 12) return -1;
+        if (len > 12) return DON_FAT_BAD_PATH;
 
         memcpy(component, p, len);
         component[len] = '\0';
@@ -232,10 +235,12 @@ int fat12_find(const char* path, FAT12_DirEntry* out){
         fat12_make83(component, name83);
 
         if(in_root){
-            if(find_in_root(name83, &cur) != 0) return -1;
+            DonResult r = find_in_root(name83, &cur);
+            if(r != DON_OK) return r;
             in_root = 0;
         } else{
-            if(find_in_dir(cur_cluster, name83, &cur) != 0) return -1;
+            DonResult r = find_in_root(name83, &cur);
+            if(r != DON_OK) return r;
         }
 
         cur_cluster = cur.start_cluster;
@@ -253,7 +258,7 @@ static int fat12_read_file(FAT12_DirEntry* entry, uint8_t* buf, uint32_t max){
     while(cluster >= 0x002 && cluster < 0xFF8 && written < max && remaining > 0){
         uint32_t lba = cluster_to_lba(cluster);
         for (uint8_t s = 0; s < sectors_per_cluster; s++){
-            if(cache_read(lba + s, sector_buf) != 0) return -1;
+            if(cache_read(lba + s, sector_buf) != 0) return DON_FAT_IO_ERROR;
             uint32_t to_copy = 512;
             if (to_copy > remaining) to_copy = remaining;
             if (written + to_copy > max) to_copy = max - written;
@@ -268,10 +273,12 @@ static int fat12_read_file(FAT12_DirEntry* entry, uint8_t* buf, uint32_t max){
         return (int)written;
 }
 
-int fat12_open(const char* path){
+DonResult fat12_open(const char* path){
     FAT12_DirEntry entry;
-    if (fat12_find(path, &entry) != 0) return -1;
-    if (entry.attr & 0x10) return -1; // is a directory
+
+    DonResult r;
+    if ((r = fat12_find(path, &entry)) != 0) return r;
+    if (entry.attr & 0x10) return DON_FAT_IS_DIR; // is a directory
 
     int fd = -1;
     for (int i = 0; i < MAX_OPEN_FILES; i++){
@@ -280,17 +287,15 @@ int fat12_open(const char* path){
             break;
         }
     }
-    if (fd == -1) return -1; // table full
-
-    if (entry.size == 0) return -1;
+    if (fd == -1) return DON_FAT_TOO_MANY_OPEN; // table full
 
     fd_table[fd].data = kmalloc(entry.size);
-    if (!fd_table[fd].data) return -1;
+    if (!fd_table[fd].data) return DON_OOM;
 
     int bytes = fat12_read_file(&entry, fd_table[fd].data, entry.size);
     if (bytes <= 0) { // empty
         kfree(fd_table[fd].data);
-        return -1;
+        return DON_FAT_IO_ERROR;
     }
 
     fd_table[fd].in_use = 1;
@@ -299,8 +304,8 @@ int fat12_open(const char* path){
     return fd;
 }
 
-int fat12_read(int fd, uint8_t* buf, uint32_t count){
-    if (fd < 0 || fd >= MAX_OPEN_FILES || !fd_table[fd].in_use) return -1;
+DonResult fat12_read(int fd, uint8_t* buf, uint32_t count){
+    if (fd < 0 || fd >= MAX_OPEN_FILES || !fd_table[fd].in_use) return DON_FAT_BAD_PATH;
     FAT12_FD* f = &fd_table[fd];
     uint32_t remaining = f->file_size - f->offset;
     if (count > remaining) count = remaining;
@@ -310,10 +315,15 @@ int fat12_read(int fd, uint8_t* buf, uint32_t count){
     return (int)count;
 }
 
-void fat12_close(int fd){
-    if (fd < 0 || fd >= MAX_OPEN_FILES || !fd_table[fd].in_use) return;
+DonResult fat12_write(int fd, const uint8_t* buf, uint32_t count){
+    
+}
+
+DonResult fat12_close(int fd){
+    if (fd < 0 || fd >= MAX_OPEN_FILES || !fd_table[fd].in_use) return DON_BAD_ARG;
     kfree(fd_table[fd].data);
     fd_table[fd].in_use = 0;
+    return DON_OK;
 }
 
 uint32_t fat12_get_size(int fd){
@@ -321,12 +331,12 @@ uint32_t fat12_get_size(int fd){
     return fd_table[fd].file_size;
 }
 
-static int fat12_flush_fat(void){
+static DonResult fat12_flush_fat(void){
     for (uint32_t i = 0; i < sectors_per_fat; i++){
-        if(cache_write(fat_lba + i, fat_cache + i * 512) != 0) return -1;
+        if(cache_write(fat_lba + i, fat_cache + i * 512) != 0) return DON_FAT_IO_ERROR;
 
         // also write FAT2
-        if(cache_write(fat_lba + sectors_per_fat + i, fat_cache + i * 512) != 0) return -1;
+        if(cache_write(fat_lba + sectors_per_fat + i, fat_cache + i * 512) != 0) return DON_FAT_IO_ERROR;
     }
     return 0;
 }
@@ -349,10 +359,10 @@ static uint16_t fat12_alloc_cluster(void){
     return 0; // disk full
 }
 
-static int fat12_write_cluster(uint16_t cluster, uint8_t* buf){
+static DonResult fat12_write_cluster(uint16_t cluster, uint8_t* buf){
     uint32_t lba = cluster_to_lba(cluster);
     for (uint8_t s = 0; s < sectors_per_cluster; s++){
-        if(cache_write(lba + s, buf + s * 512) != 0) return -1;
+        if(cache_write(lba + s, buf + s * 512) != 0) return DON_FAT_IO_ERROR;
     }
     return 0;
 }
@@ -368,9 +378,9 @@ static void fat12_chain(uint16_t from, uint16_t to){
     }
 }
 
-static int write_entry_root(FAT12_DirEntry* e){
+static DonResult write_entry_root(FAT12_DirEntry* e){
     for (uint32_t s = 0; s < root_sectors; s++){
-        if(cache_read(root_lba + s, sector_buf) != 0) return -1;
+        if(cache_read(root_lba + s, sector_buf) != 0) return DON_FAT_IO_ERROR;
         FAT12_DirEntry* entries = (FAT12_DirEntry*)sector_buf;
         int per = 512 / sizeof(FAT12_DirEntry);
         for (int i = 0; i < per; i++){
@@ -379,15 +389,15 @@ static int write_entry_root(FAT12_DirEntry* e){
             return cache_write(root_lba + s, sector_buf);
         }
     }
-    return -1;
+    return DON_FAT_DISK_FULL;
 }
 
-static int write_entry_dir(uint16_t dir_cluster, FAT12_DirEntry* e){
+static DonResult write_entry_dir(uint16_t dir_cluster, FAT12_DirEntry* e){
     uint16_t cluster = dir_cluster;
     while (cluster >= 0x002 && cluster < 0xFF8){
         uint32_t lba = cluster_to_lba(cluster);
         for (uint8_t s = 0; s < sectors_per_cluster; s++){
-            if (cache_read(lba + s, sector_buf) != 0) return -1;
+            if (cache_read(lba + s, sector_buf) != 0) return DON_FAT_IO_ERROR;
             FAT12_DirEntry* entries = (FAT12_DirEntry*)sector_buf;
             int per = 512 / sizeof(FAT12_DirEntry);
             for (int i = 0; i < per; i++){
@@ -398,10 +408,10 @@ static int write_entry_dir(uint16_t dir_cluster, FAT12_DirEntry* e){
             cluster = fat12_next_cluster(cluster);
         }
     }
-    return -1;
+    return DON_FAT_DISK_FULL;
 }
 
-static int resolve_parent(const char* path, char name83[11]){
+static DonResult resolve_parent(const char* path, char name83[11], int* out_cluster){
     if (*path == '/') path++;
 
     const char* p = path;
@@ -413,7 +423,7 @@ static int resolve_parent(const char* path, char name83[11]){
         // extract component
         int len = 0;
         while (p[len] && p[len] != '/') len++;
-        if (len == 0 || len > 12) return -1;
+        if (len == 0 || len > 12) return DON_FAT_BAD_PATH;
 
         char component[13];
         memcpy(component, p, len);
@@ -423,7 +433,8 @@ static int resolve_parent(const char* path, char name83[11]){
         if (*p == '\0'){
             // this is the last component: the name the create
             fat12_make83(component, name83);
-            return in_root ? -2 : (int)cur_cluster;
+            *out_cluster = in_root ? -2 : (int)cur_cluster;
+            return DON_OK;
         }
 
         // not last, walk into it
@@ -431,31 +442,37 @@ static int resolve_parent(const char* path, char name83[11]){
         char n83[11];
         fat12_make83(component, n83);
 
+        DonResult err;
         if (in_root){
-            if (find_in_root(n83, &cur) != 0) return -1;
+            if ((err = find_in_root(n83, &cur)) != 0) return err;
             in_root = 0;
         } else{
-            if (find_in_dir(cur_cluster, n83, &cur) != 0) return -1;
+            if ((err = find_in_dir(cur_cluster, n83, &cur) != 0)) return err;
         }
 
-        if(!(cur.attr & 0x10)) return -1; // not a directory
+        if(!(cur.attr & 0x10)) return DON_FAT_NOT_A_DIR; // not a directory
         cur_cluster = cur.start_cluster;
     }
 }
 
-static int make_entry(const char* path, uint8_t attr){
+static DonResult make_entry(const char* path, uint8_t attr){
     char name83[11];
-    int parent = resolve_parent(path, name83);
-    if (parent == -1) return -1;
+    int parent;
+    DonResult r = resolve_parent(path, name83, &parent);
+    if (r != DON_OK) return r;
+
+    if (parent == -1) return DON_FAT_BAD_PATH;
 
     uint16_t cluster = fat12_alloc_cluster();
-    if (cluster == 0) return -1;
+    if (cluster == 0) return DON_FAT_DISK_FULL;
 
     // zero the cluster
     uint8_t zero[512];
     memset(zero, 0, 512);
-    for(uint8_t s = 0; s < sectors_per_cluster; s++)
-        cache_write(cluster_to_lba(cluster) + s, zero);
+    for(uint8_t s = 0; s < sectors_per_cluster; s++){
+        DonResult r = cache_write(cluster_to_lba(cluster) + s, zero);
+        if (r != DON_OK) return r;
+    }
     
     // build dir entry
     FAT12_DirEntry e;
@@ -486,19 +503,19 @@ static int make_entry(const char* path, uint8_t attr){
     int ret = (parent == -2)
         ? write_entry_root(&e)
         : write_entry_dir((uint16_t)parent, &e);
-    if(ret != 0) return -1;
+    if(ret != 0) return ret;
 
     return fat12_flush_fat();
 }
 
-int fat12_create_file(const char* path){return make_entry(path, 0x20);}
-int fat12_mkdir(const char* path){return make_entry(path, 0x10);}
+DonResult fat12_create_file(const char* path){return make_entry(path, 0x20);}
+DonResult fat12_mkdir(const char* path){return make_entry(path, 0x10);}
 
-int fat12_flush(void){
+DonResult fat12_flush(void){
     for(int i = 0; i < FLOPPY_SECTORS; i++){
-        if (!ditry[i]) continue;
-        if (floppy_write_sector(i, floppy_cache + i * 512) != 0) return -1;
-        ditry[i] = 0;
+        if (!dirty[i]) continue;
+        if (floppy_write_sector(i, floppy_cache + i * 512) != 0) return DON_FAT_IO_ERROR;
+        dirty[i] = 0;
     }
     return 0;
 }

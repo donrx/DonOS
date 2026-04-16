@@ -40,10 +40,12 @@ static void print_entry(FAT12_DirEntry* e){
     memcpy(ext, e->ext, i + 1);
     ext[i + 1] = '\0';
 
-    if (ext[0]){
+    if(e->attr & 0x10){
+        kprintf("\n%s/", name);
+    } else if (ext[0]){
         kprintf("\n%s.%s", name, ext);
     } else{
-        kprintf("\n%s/", name);
+        kprintf("\n%s", name);
     }
 }
 
@@ -63,11 +65,12 @@ static void cmd_clear(char* arg){
 
 static void cmd_echo(char* arg){
     while (*arg == ' ') arg++;
+    if(arg[0] == '\0') return;
     kprintf("\n%s", arg);
 }
 
 static void cmd_uname(char* arg){
-    kprintf("\nDonr's OS");
+    kprintf("\nDonOS");
 }
 
 static void cmd_pwd(char* arg){
@@ -213,12 +216,18 @@ static void cmd_mem(char* arg){
 
     if(h){
         kprintf("\n--- Heap Dump ---");
-        heap_dump();
-    }
-}
+        uint32_t count;
+        heap_dump(0, &count);
 
-static void cmd_heap(char* arg){
-    heap_dump();
+        HeapBlockInfo* blocks = kmalloc((count + 1) * sizeof(HeapBlockInfo));
+        heap_dump(blocks, &count);
+        for(uint32_t i = 0; i < count; i++){
+            kprintf("\n[%d] addr=0x%x size=%d %s",
+                i, blocks[i].addr, blocks[i].size, blocks[i].used ? "USED" : "free");
+        }
+
+        kfree(blocks);
+    }
 }
 
 static void cmd_mkdir(char* arg){
@@ -247,7 +256,6 @@ static Command commands[] = {
     {"ls", cmd_ls},
     {"cat", cmd_cat},
     {"uptime", cmd_uptime},
-    {"heap", cmd_heap},
     {"mkdir", cmd_mkdir},
     {"touch", cmd_touch},
 };

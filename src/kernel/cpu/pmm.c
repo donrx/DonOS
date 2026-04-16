@@ -69,22 +69,23 @@ void pmm_mark_free(uint32_t frame){
     }
 }
 
-int32_t pmm_alloc(){
+DonResult pmm_alloc(uint32_t *frame){
     for(uint32_t i = 0; i < BITMAP_SIZE; i++){
         if(bitmap[i] == 0xFFFFFFFF) continue; // all 32 used, skip
 
         // check each bit to see which one is 0
         for (int bit = 0; bit < 32; bit++){
-            uint32_t frame = i * 32 + bit;
-            if(frame >= total_frames) return -1;
-            if(!test_bit(frame)){ // if its 0, allocate the frame
-                set_bit(frame);
+            uint32_t frame_idx = i * 32 + bit;
+            if(frame_idx >= total_frames) return DON_OOM;
+            if(!test_bit(frame_idx)){ // if its 0, allocate the frame
+                set_bit(frame_idx);
                 used_frames++;
-                return (int32_t)frame;
+                *frame = frame_idx;
+                return DON_OK;
             }
         }
     }
-    return -1; // out of frame
+    return DON_OOM; // out of frame
 }
 
 void pmm_free(uint32_t frame){

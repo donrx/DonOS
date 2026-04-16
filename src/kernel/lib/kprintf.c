@@ -57,12 +57,6 @@ static int print_udec(unsigned int n, char* out_buf, int pos, int max){
 }
 
 static int print_hex(unsigned int n, char* out_buf, int pos, int max){
-    // negative sign
-    if (n < 0){
-        pos = out_char(out_buf, pos, max, '-');
-        n = -n;
-    }
-
     char buf[16];
     int i = 0;
 
@@ -125,7 +119,7 @@ static int do_vprintf(char *buf, int max, const char *format, va_list args){
                 case 'p': {
                     // pointer: print as 0x
                     pos = out_char(buf, pos, max, '0');  
-                    pos = out_char(buf, pos + 1, max, 'x');
+                    pos = out_char(buf, pos, max, 'x');
                     pos = print_hex((unsigned int)va_arg(args, void*), buf, pos, max);
                     break;
                 }

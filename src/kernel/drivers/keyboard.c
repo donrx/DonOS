@@ -1,5 +1,5 @@
 #include "keyboard.h"
-#include "video/vga.h"
+#include "lib/kprintf.h"
 
 static const char unshifted[128] = {
 /*00*/  0,    0,   '1', '2', '3', '4', '5', '6', '7', '8',
@@ -70,6 +70,7 @@ void keyboard_handle(uint8_t scan){
                 case 0x4D: push(KEY_RIGHT); break;
             }
         }
+        //kprintf("hi");
         return;
     }
 
